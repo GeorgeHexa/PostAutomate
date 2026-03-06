@@ -828,6 +828,13 @@ function renderScheduler() {
           </svg>
           Back
         </button>
+        <button class="btn btn--danger btn--small" onclick="resetAllSchedules()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <polyline points="1,4 1,10 7,10"/>
+            <path d="M3.51 15a9 9 0 105.64-12.36L1 10"/>
+          </svg>
+          Reset Schedules
+        </button>
         <button class="btn btn--accent btn--small" onclick="goToPhase(4)">
           Next: Review
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1154,6 +1161,16 @@ function updateBulkSchedule(index, field, value) {
   if (field === 'time') bulkPosts[index].scheduledTime = value;
   renderCalendar();
   renderSchedPostList();
+}
+
+function resetAllSchedules() {
+  bulkPosts.forEach(p => {
+    p.scheduledDate = '';
+    p.scheduledTime = '';
+    p.platforms = [];
+  });
+  showToast('All schedules cleared', 'info');
+  renderScheduler();
 }
 
 function clearBulkSchedule(index) {
