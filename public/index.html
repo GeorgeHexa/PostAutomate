@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Post Automate</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&family=Outfit:wght@200;300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Ambient background -->
+  <div class="ambient-bg">
+    <div class="ambient-orb ambient-orb--1"></div>
+    <div class="ambient-orb ambient-orb--2"></div>
+    <div class="ambient-orb ambient-orb--3"></div>
+  </div>
+
+  <!-- Grain overlay -->
+  <div class="grain-overlay"></div>
+
+
+  <!-- App shell -->
+  <div class="app" id="app">
+
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar__brand">
+        <div class="brand-mark">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+            <rect x="2" y="2" width="28" height="28" rx="4" stroke="var(--accent)" stroke-width="1.5"/>
+            <line x1="9" y1="10" x2="23" y2="10" stroke="var(--accent)" stroke-width="1.5"/>
+            <line x1="9" y1="16" x2="19" y2="16" stroke="var(--accent)" stroke-width="1.5" opacity="0.6"/>
+            <line x1="9" y1="22" x2="15" y2="22" stroke="var(--accent)" stroke-width="1.5" opacity="0.3"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">Post</span>
+          <span class="brand-accent">Automate</span>
+        </div>
+      </div>
+
+      <nav class="sidebar__nav">
+        <button class="nav-item active" data-view="compose" onclick="switchView('compose')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          <span>Compose</span>
+        </button>
+        <button class="nav-item" data-view="scheduled" onclick="switchView('scheduled')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 7v5l3 3"/>
+          </svg>
+          <span>Scheduled</span>
+        </button>
+        <button class="nav-item" data-view="drafts" onclick="switchView('drafts')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+            <polyline points="14,2 14,8 20,8"/>
+          </svg>
+          <span>Drafts</span>
+        </button>
+        <button class="nav-item" data-view="published" onclick="switchView('published')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>
+            <polyline points="22,4 12,14.01 9,11.01"/>
+          </svg>
+          <span>Published</span>
+        </button>
+      </nav>
+
+      <div class="sidebar__drive">
+        <div class="drive-header">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M12 2L2 19.5h20L12 2z"/>
+            <path d="M7.5 12.5h9"/>
+          </svg>
+          <span>Google Drive</span>
+        </div>
+        <div id="driveStatus" class="drive-status">
+          <span class="drive-dot drive-dot--disconnected"></span>
+          <span>Not connected</span>
+        </div>
+        <button class="drive-connect-btn" id="driveConnectBtn" onclick="connectGoogleDrive()">
+          Connect Drive
+        </button>
+      </div>
+
+      <div class="sidebar__settings">
+        <button class="nav-item" data-view="settings" onclick="switchView('settings')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+          </svg>
+          <span>Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="main">
+
+      <!-- ===== COMPOSE VIEW ===== -->
+      <section class="view view--compose active" id="view-compose">
+        <header class="view__header">
+          <div class="header-left">
+            <h1 class="view__title">
+              <span class="title-thin">New</span>
+              <span class="title-accent">Post</span>
+            </h1>
+            <p class="view__subtitle">Craft your next story</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn--ghost" onclick="saveDraft()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                <polyline points="14,2 14,8 20,8"/>
+              </svg>
+              Save Draft
+            </button>
+            <button class="btn btn--primary" onclick="schedulePost()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 7v5l3 3"/>
+              </svg>
+              Schedule
+            </button>
+            <button class="btn btn--accent" onclick="publishNow()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <line x1="22" y1="2" x2="11" y2="13"/>
+                <polygon points="22,2 15,22 11,13 2,9"/>
+              </svg>
+              Publish Now
+            </button>
+          </div>
+        </header>
+
+        <div class="compose-grid">
+          <!-- Left: Editor -->
+          <div class="compose-editor">
+            <!-- Title -->
+            <div class="field-group">
+              <label class="field-label">Title</label>
+              <input type="text" class="field-input field-input--title" id="postTitle"
+                placeholder="Give your post a headline..." autocomplete="off">
+            </div>
+
+            <!-- Content -->
+            <div class="field-group">
+              <label class="field-label">Content</label>
+              <textarea class="field-textarea" id="postContent" rows="8"
+                placeholder="Write your story..."></textarea>
+              <div class="char-count"><span id="charCount">0</span> characters</div>
+            </div>
+
+            <!-- Image Upload -->
+            <div class="field-group">
+              <label class="field-label">Media</label>
+              <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+                <input type="file" id="fileInput" accept="image/*" hidden onchange="handleFileSelect(event)">
+                <div class="upload-zone__empty" id="uploadEmpty">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1" opacity="0.6">
+                    <rect x="3" y="3" width="18" height="18" rx="2"/>
+                    <circle cx="8.5" cy="8.5" r="1.5"/>
+                    <polyline points="21,15 16,10 5,21"/>
+                  </svg>
+                  <p>Drop your image here or <span class="upload-link">browse</span></p>
+                  <span class="upload-hint">JPG, PNG, WebP up to 10MB</span>
+                </div>
+                <div class="upload-zone__preview" id="uploadPreview" style="display:none">
+                  <img id="previewImg" src="" alt="Preview">
+                  <button class="remove-image-btn" onclick="removeImage(event)">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Google Drive Folder -->
+            <div class="field-group" id="driveFolderGroup" style="display:none">
+              <label class="field-label">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" style="vertical-align:-2px;margin-right:4px">
+                  <path d="M12 2L2 19.5h20L12 2z"/>
+                </svg>
+                Drive Folder
+              </label>
+              <div class="drive-folder-selector">
+                <div class="drive-breadcrumb" id="driveBreadcrumb">
+                  <button class="breadcrumb-item" onclick="navigateDriveFolder('root', 'Root')">Root</button>
+                </div>
+                <div class="drive-folder-list" id="driveFolderList">
+                  <div class="drive-loading">Loading folders...</div>
+                </div>
+                <div class="drive-folder-actions">
+                  <input type="text" class="field-input field-input--small" id="newFolderName" placeholder="New folder name...">
+                  <button class="btn btn--ghost btn--small" onclick="createDriveFolder()">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M12 5v14M5 12h14"/>
+                    </svg>
+                    Create
+                  </button>
+                </div>
+                <div class="selected-folder" id="selectedFolderDisplay" style="display:none">
+                  <span class="selected-folder-label">Uploading to:</span>
+                  <span class="selected-folder-name" id="selectedFolderName"></span>
+                  <button class="btn-clear" onclick="clearSelectedFolder()">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Platform Selection -->
+            <div class="field-group">
+              <label class="field-label">Platforms</label>
+              <div class="platform-grid">
+                <label class="platform-card" data-platform="facebook">
+                  <input type="checkbox" name="platform" value="facebook">
+                  <div class="platform-card__inner">
+                    <svg class="platform-icon" viewBox="0 0 24 24" fill="currentColor" width="28" height="28">
+                      <path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/>
+                    </svg>
+                    <span class="platform-name">Facebook</span>
+                  </div>
+                </label>
+                <label class="platform-card" data-platform="instagram">
+                  <input type="checkbox" name="platform" value="instagram">
+                  <div class="platform-card__inner">
+                    <svg class="platform-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="28" height="28">
+                      <rect x="2" y="2" width="20" height="20" rx="5"/>
+                      <circle cx="12" cy="12" r="5"/>
+                      <circle cx="17.5" cy="6.5" r="1.5" fill="currentColor" stroke="none"/>
+                    </svg>
+                    <span class="platform-name">Instagram</span>
+                  </div>
+                </label>
+                <label class="platform-card" data-platform="linkedin">
+                  <input type="checkbox" name="platform" value="linkedin">
+                  <div class="platform-card__inner">
+                    <svg class="platform-icon" viewBox="0 0 24 24" fill="currentColor" width="28" height="28">
+                      <path d="M16 8a6 6 0 016 6v7h-4v-7a2 2 0 00-2-2 2 2 0 00-2 2v7h-4v-7a6 6 0 016-6z"/>
+                      <rect x="2" y="9" width="4" height="12"/>
+                      <circle cx="4" cy="4" r="2"/>
+                    </svg>
+                    <span class="platform-name">LinkedIn</span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- Schedule -->
+            <div class="field-group">
+              <label class="field-label">Schedule</label>
+              <div class="schedule-row">
+                <div class="schedule-field">
+                  <label class="schedule-sublabel">Date</label>
+                  <input type="date" class="field-input" id="scheduleDate">
+                </div>
+                <div class="schedule-field">
+                  <label class="schedule-sublabel">Time</label>
+                  <input type="time" class="field-input" id="scheduleTime">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Live Preview -->
+          <div class="compose-preview">
+            <div class="preview-header">
+              <span class="preview-label">Live Preview</span>
+              <div class="preview-platform-tabs">
+                <button class="preview-tab active" data-preview="facebook" onclick="switchPreview('facebook')">FB</button>
+                <button class="preview-tab" data-preview="instagram" onclick="switchPreview('instagram')">IG</button>
+                <button class="preview-tab" data-preview="linkedin" onclick="switchPreview('linkedin')">LI</button>
+              </div>
+            </div>
+            <div class="preview-frame" id="previewFrame">
+              <div class="preview-card" id="previewCard">
+                <!-- Facebook preview -->
+                <div class="preview-card__header">
+                  <div class="preview-avatar"></div>
+                  <div class="preview-meta">
+                    <span class="preview-author">Your Page</span>
+                    <span class="preview-time">Just now</span>
+                  </div>
+                </div>
+                <div class="preview-card__body">
+                  <p class="preview-text" id="previewText">Your post content will appear here...</p>
+                </div>
+                <div class="preview-card__image" id="previewImage" style="display:none">
+                  <img id="previewCardImg" src="" alt="">
+                </div>
+                <div class="preview-card__actions">
+                  <span class="preview-action">Like</span>
+                  <span class="preview-action">Comment</span>
+                  <span class="preview-action">Share</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== POSTS LIST VIEW (Scheduled / Drafts / Published) ===== -->
+      <section class="view view--list" id="view-scheduled" style="display:none">
+        <header class="view__header">
+          <div class="header-left">
+            <h1 class="view__title">
+              <span class="title-thin">Scheduled</span>
+              <span class="title-accent">Posts</span>
+            </h1>
+            <p class="view__subtitle">Queued for publishing</p>
+          </div>
+        </header>
+        <div class="posts-list" id="scheduledList"></div>
+      </section>
+
+      <section class="view view--list" id="view-drafts" style="display:none">
+        <header class="view__header">
+          <div class="header-left">
+            <h1 class="view__title">
+              <span class="title-thin">Draft</span>
+              <span class="title-accent">Posts</span>
+            </h1>
+            <p class="view__subtitle">Works in progress</p>
+          </div>
+        </header>
+        <div class="posts-list" id="draftsList"></div>
+      </section>
+
+      <section class="view view--list" id="view-published" style="display:none">
+        <header class="view__header">
+          <div class="header-left">
+            <h1 class="view__title">
+              <span class="title-thin">Published</span>
+              <span class="title-accent">Posts</span>
+            </h1>
+            <p class="view__subtitle">Successfully delivered</p>
+          </div>
+        </header>
+        <div class="posts-list" id="publishedList"></div>
+      </section>
+
+      <!-- ===== SETTINGS VIEW ===== -->
+      <section class="view view--settings" id="view-settings" style="display:none">
+        <header class="view__header">
+          <div class="header-left">
+            <h1 class="view__title">
+              <span class="title-thin">App</span>
+              <span class="title-accent">Settings</span>
+            </h1>
+            <p class="view__subtitle">Connections & configuration</p>
+          </div>
+        </header>
+        <div class="settings-grid">
+          <div class="settings-card">
+            <div class="settings-card__icon" style="--card-accent: #4285f4">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M12 2L2 19.5h20L12 2z"/>
+              </svg>
+            </div>
+            <h3>Google Drive</h3>
+            <p>Connect your Google Drive to upload and store media files.</p>
+            <div class="settings-card__status" id="settingsDriveStatus">
+              <span class="drive-dot drive-dot--disconnected"></span> Not connected
+            </div>
+            <button class="btn btn--primary" onclick="connectGoogleDrive()">Connect Google Drive</button>
+          </div>
+          <div class="settings-card">
+            <div class="settings-card__icon" style="--card-accent: #1877f2">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/>
+              </svg>
+            </div>
+            <h3>Facebook & Instagram</h3>
+            <p>Connect via Facebook Business to publish to Pages and Instagram.</p>
+            <p class="settings-hint">Requires FACEBOOK_PAGE_ACCESS_TOKEN in .env</p>
+          </div>
+          <div class="settings-card">
+            <div class="settings-card__icon" style="--card-accent: #0a66c2">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M16 8a6 6 0 016 6v7h-4v-7a2 2 0 00-2-2 2 2 0 00-2 2v7h-4v-7a6 6 0 016-6z"/>
+                <rect x="2" y="9" width="4" height="12"/>
+                <circle cx="4" cy="4" r="2"/>
+              </svg>
+            </div>
+            <h3>LinkedIn</h3>
+            <p>Post updates to your LinkedIn profile or company page.</p>
+            <p class="settings-hint">Requires LINKEDIN_ACCESS_TOKEN in .env</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Toast notifications -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Confirm modal -->
+  <div class="modal-overlay" id="modalOverlay" style="display:none">
+    <div class="modal" id="confirmModal">
+      <h3 class="modal__title" id="modalTitle"></h3>
+      <p class="modal__text" id="modalText"></p>
+      <div class="modal__actions">
+        <button class="btn btn--ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn--accent" id="modalConfirmBtn">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
