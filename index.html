@@ -48,6 +48,15 @@
           </svg>
           <span>Compose</span>
         </button>
+        <button class="nav-item" data-view="bulk" onclick="switchView('bulk')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="3" width="7" height="7" rx="1"/>
+            <rect x="14" y="3" width="7" height="7" rx="1"/>
+            <rect x="3" y="14" width="7" height="7" rx="1"/>
+            <rect x="14" y="14" width="7" height="7" rx="1"/>
+          </svg>
+          <span>Bulk Post</span>
+        </button>
         <button class="nav-item" data-view="scheduled" onclick="switchView('scheduled')">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
             <circle cx="12" cy="12" r="9"/>
@@ -345,6 +354,183 @@
           </div>
         </header>
         <div class="posts-list" id="publishedList"></div>
+      </section>
+
+      <!-- ===== BULK POST VIEW ===== -->
+      <section class="view view--bulk" id="view-bulk" style="display:none">
+        <header class="view__header">
+          <div class="header-left">
+            <h1 class="view__title">
+              <span class="title-thin">Bulk</span>
+              <span class="title-accent">Import</span>
+            </h1>
+            <p class="view__subtitle">Command center for mass content deployment</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn--ghost" onclick="downloadTemplate()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/>
+                <polyline points="7,10 12,15 17,10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              Download Template
+            </button>
+            <button class="btn btn--primary" onclick="document.getElementById('csvFileInput').click()">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
+                <polyline points="14,2 14,8 20,8"/>
+                <line x1="12" y1="18" x2="12" y2="12"/>
+                <polyline points="9,15 12,12 15,15"/>
+              </svg>
+              Import CSV
+            </button>
+            <input type="file" id="csvFileInput" accept=".csv" hidden onchange="handleCSVImport(event)">
+          </div>
+        </header>
+
+        <!-- Phase indicator -->
+        <div class="bulk-phases" id="bulkPhases">
+          <div class="bulk-phase active" data-phase="1">
+            <span class="phase-num">1</span>
+            <span class="phase-label">Import</span>
+          </div>
+          <div class="phase-connector"></div>
+          <div class="bulk-phase" data-phase="2">
+            <span class="phase-num">2</span>
+            <span class="phase-label">Assign Media</span>
+          </div>
+          <div class="phase-connector"></div>
+          <div class="bulk-phase" data-phase="3">
+            <span class="phase-num">3</span>
+            <span class="phase-label">Schedule</span>
+          </div>
+          <div class="phase-connector"></div>
+          <div class="bulk-phase" data-phase="4">
+            <span class="phase-num">4</span>
+            <span class="phase-label">Review & Save</span>
+          </div>
+        </div>
+
+        <!-- Phase 1: Import -->
+        <div class="bulk-step" id="bulkStep1">
+          <div class="bulk-import-zone" id="bulkImportZone">
+            <div class="import-empty" id="importEmpty">
+              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="0.8" opacity="0.4">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <line x1="3" y1="9" x2="21" y2="9"/>
+                <line x1="9" y1="3" x2="9" y2="21"/>
+              </svg>
+              <h3>Import your spreadsheet</h3>
+              <p>Download the CSV template, fill in your posts, then import it here.</p>
+              <p class="upload-hint">Columns: Title, Content, Media URL (optional)</p>
+            </div>
+          </div>
+
+          <!-- Imported posts table -->
+          <div class="bulk-table-wrap" id="bulkTableWrap" style="display:none">
+            <div class="bulk-table-header">
+              <span class="bulk-count"><span id="bulkPostCount">0</span> posts imported</span>
+              <div class="bulk-table-actions">
+                <button class="btn btn--ghost btn--small" onclick="clearBulkImport()">Clear All</button>
+                <button class="btn btn--accent btn--small" onclick="goToPhase(2)">
+                  Next: Assign Media
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="9,18 15,12 9,6"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="bulk-table" id="bulkTable"></div>
+          </div>
+        </div>
+
+        <!-- Phase 2: Assign Media -->
+        <div class="bulk-step" id="bulkStep2" style="display:none">
+          <div class="media-assign-header">
+            <div class="media-assign-actions">
+              <button class="btn btn--ghost btn--small" onclick="goToPhase(1)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="15,18 9,12 15,6"/>
+                </svg>
+                Back
+              </button>
+              <button class="btn btn--primary btn--small" onclick="document.getElementById('bulkImageInput').click()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <rect x="3" y="3" width="18" height="18" rx="2"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <polyline points="21,15 16,10 5,21"/>
+                </svg>
+                Upload Images
+              </button>
+              <input type="file" id="bulkImageInput" accept="image/*" multiple hidden onchange="handleBulkImages(event)">
+              <button class="btn btn--ghost btn--small" id="autoAssignBtn" onclick="autoAssignImages()" style="display:none">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <polyline points="16,3 21,3 21,8"/>
+                  <line x1="4" y1="20" x2="21" y2="3"/>
+                  <polyline points="21,16 21,21 16,21"/>
+                  <line x1="15" y1="15" x2="21" y2="21"/>
+                </svg>
+                Auto-Assign (A-Z)
+              </button>
+              <button class="btn btn--accent btn--small" onclick="goToPhase(3)">
+                Next: Review
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="9,18 15,12 9,6"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="media-assign-grid">
+            <!-- Left: Unassigned images -->
+            <div class="media-pool">
+              <div class="media-pool__header">
+                <span class="field-label">Unassigned Images</span>
+                <span class="media-pool__count" id="unassignedCount">0</span>
+              </div>
+              <div class="media-pool__list" id="mediaPool">
+                <div class="media-pool__empty">
+                  <p>Upload images to assign them to posts</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Posts awaiting images -->
+            <div class="media-posts">
+              <div class="media-posts__header">
+                <span class="field-label">Posts</span>
+                <span class="media-posts__count" id="postsNeedingMedia">0</span>
+              </div>
+              <div class="media-posts__list" id="mediaPostsList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Phase 3: Smart Scheduler (rendered by JS) -->
+        <div class="bulk-step" id="bulkStep3" style="display:none"></div>
+
+        <!-- Phase 4: Review & Save -->
+        <div class="bulk-step" id="bulkStep4" style="display:none">
+          <div class="media-assign-header">
+            <div class="media-assign-actions">
+              <button class="btn btn--ghost btn--small" onclick="goToPhase(3)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="15,18 9,12 15,6"/>
+                </svg>
+                Back
+              </button>
+              <button class="btn btn--accent" onclick="saveBulkPosts()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/>
+                  <polyline points="17,21 17,13 7,13 7,21"/>
+                  <polyline points="7,3 7,8 15,8"/>
+                </svg>
+                Save All Posts
+              </button>
+            </div>
+          </div>
+          <div class="bulk-review-list" id="bulkReviewList"></div>
+        </div>
       </section>
 
       <!-- ===== SETTINGS VIEW ===== -->

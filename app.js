@@ -29,7 +29,6 @@ document.addEventListener('DOMContentLoaded', () => {
   setupLivePreview();
   refreshAllLists();
 
-  // Hide Drive section (needs backend)
   const driveGroup = document.getElementById('driveFolderGroup');
   if (driveGroup) driveGroup.style.display = 'none';
 });
@@ -225,7 +224,6 @@ function savePost(status) {
     const idx = posts.findIndex(p => p.id === editingPostId);
     if (idx !== -1) {
       posts[idx] = { ...posts[idx], ...postData };
-      // Keep existing image if no new one selected
       if (!selectedFileDataUrl && posts[idx].image) {
         posts[idx].image = posts[idx].image;
       }
@@ -430,6 +428,832 @@ function markPublished(id) {
       refreshAllLists();
     }
   });
+}
+
+// ===== BULK POSTING =====
+
+let bulkPosts = [];
+let bulkImages = [];
+let currentPhase = 1;
+let draggedImageIndex = null;
+let schedulerCalendarDate = new Date(); // tracks which month the calendar shows
+
+function downloadTemplate() {
+  const csv = 'Title,Content,Media URL,Date,Time (PT),Facebook,Instagram,LinkedIn\n'
+    + '"Example Post","Write your content here.","https://example.com/image.jpg","2026-03-15","10:00","yes","yes","no"\n'
+    + '"Another Post","Second post content.","","","14:30","yes","",""\n';
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'post-automate-template.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast('Template downloaded', 'success');
+}
+
+function parseCSV(text) {
+  const rows = [];
+  let current = '';
+  let inQuotes = false;
+  let row = [];
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const next = text[i + 1];
+
+    if (char === '"') {
+      if (inQuotes && next === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === ',' && !inQuotes) {
+      row.push(current.trim());
+      current = '';
+    } else if ((char === '\n' || (char === '\r' && next === '\n')) && !inQuotes) {
+      row.push(current.trim());
+      if (row.some(cell => cell.length > 0)) rows.push(row);
+      row = [];
+      current = '';
+      if (char === '\r') i++;
+    } else {
+      current += char;
+    }
+  }
+  row.push(current.trim());
+  if (row.some(cell => cell.length > 0)) rows.push(row);
+
+  return rows;
+}
+
+function isTruthy(val) {
+  if (!val) return false;
+  const v = val.toLowerCase().trim();
+  return v === 'yes' || v === 'true' || v === '1' || v === 'x' || v === 'y';
+}
+
+function handleCSVImport(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const rows = parseCSV(e.target.result);
+    if (rows.length < 2) {
+      showToast('CSV is empty or has no data rows', 'error');
+      return;
+    }
+
+    const header = rows[0].map(h => h.toLowerCase());
+    const titleIdx = header.findIndex(h => h.includes('title'));
+    const contentIdx = header.findIndex(h => h.includes('content'));
+    const mediaIdx = header.findIndex(h => h.includes('media') || h.includes('url') || h.includes('image'));
+    const dateIdx = header.findIndex(h => h.includes('date'));
+    const timeIdx = header.findIndex(h => h.includes('time'));
+    const fbIdx = header.findIndex(h => h.includes('facebook') || h === 'fb');
+    const igIdx = header.findIndex(h => h.includes('instagram') || h === 'ig');
+    const liIdx = header.findIndex(h => h.includes('linkedin') || h === 'li');
+
+    if (titleIdx === -1 || contentIdx === -1) {
+      showToast('CSV must have Title and Content columns', 'error');
+      return;
+    }
+
+    bulkPosts = [];
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      const title = row[titleIdx] || '';
+      const content = row[contentIdx] || '';
+      if (!title && !content) continue;
+
+      // Parse date/time
+      let scheduledDate = dateIdx !== -1 ? (row[dateIdx] || '') : '';
+      let scheduledTime = timeIdx !== -1 ? (row[timeIdx] || '') : '';
+
+      // Parse platforms
+      const platforms = [];
+      if (fbIdx !== -1 && isTruthy(row[fbIdx])) platforms.push('facebook');
+      if (igIdx !== -1 && isTruthy(row[igIdx])) platforms.push('instagram');
+      if (liIdx !== -1 && isTruthy(row[liIdx])) platforms.push('linkedin');
+
+      bulkPosts.push({
+        id: Date.now() + i,
+        title,
+        content,
+        mediaUrl: mediaIdx !== -1 ? (row[mediaIdx] || '') : '',
+        image: null,
+        imageName: null,
+        scheduledDate,
+        scheduledTime,
+        platforms
+      });
+    }
+
+    if (bulkPosts.length === 0) {
+      showToast('No valid posts found in CSV', 'error');
+      return;
+    }
+
+    // Check how many have schedules
+    const withSchedule = bulkPosts.filter(p => p.scheduledDate).length;
+    const withPlatforms = bulkPosts.filter(p => p.platforms.length > 0).length;
+
+    let msg = `${bulkPosts.length} posts imported`;
+    if (withSchedule > 0) msg += ` (${withSchedule} pre-scheduled)`;
+    if (withPlatforms > 0) msg += ` (${withPlatforms} with platforms)`;
+    showToast(msg, 'success');
+
+    renderBulkTable();
+    event.target.value = '';
+  };
+  reader.readAsText(file);
+}
+
+function renderBulkTable() {
+  const wrap = document.getElementById('bulkTableWrap');
+  const empty = document.getElementById('importEmpty');
+  const table = document.getElementById('bulkTable');
+  const count = document.getElementById('bulkPostCount');
+
+  if (bulkPosts.length === 0) {
+    wrap.style.display = 'none';
+    empty.parentElement.style.display = '';
+    return;
+  }
+
+  empty.parentElement.style.display = 'none';
+  wrap.style.display = '';
+  count.textContent = bulkPosts.length;
+
+  table.innerHTML = bulkPosts.map((post, i) => {
+    const schedInfo = post.scheduledDate
+      ? `<span class="bulk-row__schedule">${post.scheduledDate}${post.scheduledTime ? ' ' + post.scheduledTime : ''}</span>`
+      : '<span class="bulk-row__schedule bulk-row__schedule--none">No schedule</span>';
+
+    const platBadges = post.platforms.length > 0
+      ? post.platforms.map(p => `<span class="platform-badge platform-badge--${p}" style="font-size:0.6rem;padding:1px 5px">${p.slice(0,2).toUpperCase()}</span>`).join('')
+      : '<span style="font-size:0.65rem;color:var(--text-muted)">No platforms</span>';
+
+    return `
+      <div class="bulk-row" style="animation-delay: ${i * 0.04}s">
+        <span class="bulk-row__num">${i + 1}</span>
+        <span class="bulk-row__title">${escapeHtml(post.title)}</span>
+        <span class="bulk-row__content">${escapeHtml(post.content)}</span>
+        <span class="bulk-row__extra">${platBadges}</span>
+        <span class="bulk-row__extra">${schedInfo}</span>
+        <button class="bulk-row__remove" onclick="removeBulkPost(${i})">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
+      </div>`;
+  }).join('');
+}
+
+function removeBulkPost(index) {
+  bulkPosts.splice(index, 1);
+  renderBulkTable();
+  if (bulkPosts.length === 0) clearBulkImport();
+}
+
+function clearBulkImport() {
+  bulkPosts = [];
+  bulkImages = [];
+  goToPhase(1);
+  renderBulkTable();
+  document.getElementById('bulkTableWrap').style.display = 'none';
+  document.getElementById('importEmpty').parentElement.style.display = '';
+  showToast('Bulk import cleared', 'info');
+}
+
+// Phase navigation
+function goToPhase(phase) {
+  currentPhase = phase;
+
+  document.querySelectorAll('.bulk-phase').forEach(el => {
+    const p = parseInt(el.dataset.phase);
+    el.classList.toggle('active', p === phase);
+    el.classList.toggle('completed', p < phase);
+  });
+
+  for (let i = 1; i <= 4; i++) {
+    const el = document.getElementById('bulkStep' + i);
+    if (el) el.style.display = i === phase ? '' : 'none';
+  }
+
+  if (phase === 2) renderMediaAssignment();
+  if (phase === 3) renderScheduler();
+  if (phase === 4) renderBulkReview();
+}
+
+// Phase 2: Media assignment
+function handleBulkImages(event) {
+  const files = Array.from(event.target.files);
+  if (files.length === 0) return;
+
+  let loaded = 0;
+  files.forEach(file => {
+    if (!file.type.startsWith('image/')) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      bulkImages.push({
+        name: file.name,
+        dataUrl: e.target.result,
+        assigned: false
+      });
+      loaded++;
+      if (loaded === files.length) {
+        showToast(`${files.length} images uploaded`, 'success');
+        document.getElementById('autoAssignBtn').style.display = '';
+        renderMediaAssignment();
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+
+  event.target.value = '';
+}
+
+function renderMediaAssignment() {
+  const pool = document.getElementById('mediaPool');
+  const postsList = document.getElementById('mediaPostsList');
+  const unassignedCount = document.getElementById('unassignedCount');
+  const postsCount = document.getElementById('postsNeedingMedia');
+
+  const unassigned = bulkImages.filter(img => !img.assigned);
+  unassignedCount.textContent = unassigned.length;
+  postsCount.textContent = bulkPosts.length;
+
+  if (unassigned.length === 0 && bulkImages.length === 0) {
+    pool.innerHTML = '<div class="media-pool__empty"><p>Upload images to assign them to posts</p></div>';
+  } else if (unassigned.length === 0) {
+    pool.innerHTML = '<div class="media-pool__empty"><p>All images assigned</p></div>';
+  } else {
+    pool.innerHTML = unassigned.map((img) => {
+      const globalIdx = bulkImages.indexOf(img);
+      return `
+        <div class="media-thumb" draggable="true"
+          ondragstart="onDragStart(event, ${globalIdx})"
+          ondragend="onDragEnd(event)">
+          <img src="${img.dataUrl}" alt="${escapeHtml(img.name)}">
+          <span class="media-thumb__name">${escapeHtml(img.name)}</span>
+        </div>`;
+    }).join('');
+  }
+
+  postsList.innerHTML = bulkPosts.map((post, i) => `
+    <div class="media-post-card ${post.image ? 'has-image' : ''}"
+      ondragover="onDragOver(event)" ondragleave="onDragLeave(event)"
+      ondrop="onDrop(event, ${i})">
+      <div class="media-post-card__dropzone" style="position:relative">
+        ${post.image
+          ? `<img src="${post.image}" alt="">
+             <button class="media-post-card__remove-img" onclick="unassignImage(${i})">
+               <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                 <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+               </svg>
+             </button>`
+          : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+               <rect x="3" y="3" width="18" height="18" rx="2"/>
+               <circle cx="8.5" cy="8.5" r="1.5"/>
+               <polyline points="21,15 16,10 5,21"/>
+             </svg>`
+        }
+      </div>
+      <div class="media-post-card__info">
+        <div class="media-post-card__title">${escapeHtml(post.title)}</div>
+        <div class="media-post-card__content">${escapeHtml(post.content)}</div>
+      </div>
+    </div>
+  `).join('');
+
+  if (bulkImages.length > 0) {
+    document.getElementById('autoAssignBtn').style.display = '';
+  }
+}
+
+function onDragStart(event, imageIndex) {
+  draggedImageIndex = imageIndex;
+  event.target.classList.add('dragging');
+  event.dataTransfer.effectAllowed = 'move';
+}
+
+function onDragEnd(event) {
+  event.target.classList.remove('dragging');
+  draggedImageIndex = null;
+}
+
+function onDragOver(event) {
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  event.currentTarget.classList.add('drag-over');
+}
+
+function onDragLeave(event) {
+  event.currentTarget.classList.remove('drag-over');
+}
+
+function onDrop(event, postIndex) {
+  event.preventDefault();
+  event.currentTarget.classList.remove('drag-over');
+
+  if (draggedImageIndex === null) return;
+
+  const img = bulkImages[draggedImageIndex];
+  if (!img) return;
+
+  bulkPosts.forEach(p => {
+    if (p.imageName === img.name) {
+      p.image = null;
+      p.imageName = null;
+    }
+  });
+
+  bulkPosts[postIndex].image = img.dataUrl;
+  bulkPosts[postIndex].imageName = img.name;
+  img.assigned = true;
+
+  draggedImageIndex = null;
+  renderMediaAssignment();
+}
+
+function unassignImage(postIndex) {
+  const post = bulkPosts[postIndex];
+  if (!post.image) return;
+
+  const img = bulkImages.find(i => i.name === post.imageName);
+  if (img) img.assigned = false;
+
+  post.image = null;
+  post.imageName = null;
+  renderMediaAssignment();
+}
+
+function autoAssignImages() {
+  bulkImages.forEach(img => img.assigned = false);
+  bulkPosts.forEach(post => { post.image = null; post.imageName = null; });
+
+  const sorted = [...bulkImages].sort((a, b) => a.name.localeCompare(b.name));
+
+  const count = Math.min(sorted.length, bulkPosts.length);
+  for (let i = 0; i < count; i++) {
+    bulkPosts[i].image = sorted[i].dataUrl;
+    bulkPosts[i].imageName = sorted[i].name;
+    sorted[i].assigned = true;
+  }
+
+  showToast(`${count} images auto-assigned (A-Z)`, 'success');
+  renderMediaAssignment();
+}
+
+// ===== PHASE 3: SMART SCHEDULER =====
+
+function getUnscheduledPosts() {
+  return bulkPosts.filter(p => !p.scheduledDate);
+}
+
+function renderScheduler() {
+  const container = document.getElementById('bulkStep3');
+  const unscheduled = getUnscheduledPosts();
+  const scheduled = bulkPosts.filter(p => p.scheduledDate);
+
+  container.innerHTML = `
+    <div class="media-assign-header">
+      <div class="media-assign-actions">
+        <button class="btn btn--ghost btn--small" onclick="goToPhase(2)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15,18 9,12 15,6"/>
+          </svg>
+          Back
+        </button>
+        <button class="btn btn--accent btn--small" onclick="goToPhase(4)">
+          Next: Review
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="9,18 15,12 9,6"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Status bar -->
+    <div class="sched-status">
+      <span class="sched-status__item">
+        <span class="sched-status__num">${scheduled.length}</span> scheduled
+      </span>
+      <span class="sched-status__divider"></span>
+      <span class="sched-status__item sched-status__item--pending">
+        <span class="sched-status__num">${unscheduled.length}</span> need scheduling
+      </span>
+    </div>
+
+    ${unscheduled.length > 0 ? `
+    <!-- Quick-fill presets -->
+    <div class="sched-presets">
+      <span class="field-label" style="margin-bottom:0;margin-right:12px">Quick Fill</span>
+      <div class="sched-preset-grid">
+        <button class="sched-preset-btn" onclick="applyPreset('daily')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+          <span>1 per day</span>
+        </button>
+        <button class="sched-preset-btn" onclick="applyPreset('every-other')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+            <circle cx="8" cy="15" r="1.5"/><circle cx="16" cy="19" r="1.5"/>
+          </svg>
+          <span>Every other day</span>
+        </button>
+        <button class="sched-preset-btn" onclick="applyPreset('weekdays')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+            <path d="M7 14h2v2H7zm4 0h2v2h-2zm4 0h2v2h-2z"/>
+          </svg>
+          <span>Weekdays only</span>
+        </button>
+        <button class="sched-preset-btn" onclick="applyPreset('twice-week')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+            <circle cx="9" cy="16" r="1.5"/><circle cx="15" cy="16" r="1.5"/>
+          </svg>
+          <span>2x per week</span>
+        </button>
+      </div>
+
+      <div class="sched-preset-config">
+        <div class="sched-config-row">
+          <label class="schedule-sublabel">Start date</label>
+          <input type="date" class="field-input field-input--small" id="presetStartDate"
+            value="${new Date().toISOString().split('T')[0]}">
+        </div>
+        <div class="sched-config-row">
+          <label class="schedule-sublabel">Post time (PT)</label>
+          <input type="time" class="field-input field-input--small" id="presetTime" value="10:00">
+        </div>
+        <div class="sched-config-row">
+          <label class="schedule-sublabel">Platforms for all</label>
+          <div style="display:flex;gap:6px">
+            <label class="sched-plat-toggle"><input type="checkbox" id="presetFB" checked> FB</label>
+            <label class="sched-plat-toggle"><input type="checkbox" id="presetIG"> IG</label>
+            <label class="sched-plat-toggle"><input type="checkbox" id="presetLI"> LI</label>
+          </div>
+        </div>
+      </div>
+    </div>
+    ` : ''}
+
+    <!-- Calendar view -->
+    <div class="sched-calendar-section">
+      <div class="sched-calendar-header">
+        <button class="btn btn--ghost btn--small" onclick="navigateCalendar(-1)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="15,18 9,12 15,6"/>
+          </svg>
+        </button>
+        <span class="sched-calendar-title" id="calendarTitle"></span>
+        <button class="btn btn--ghost btn--small" onclick="navigateCalendar(1)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="9,18 15,12 9,6"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sched-calendar-grid">
+        <div class="sched-cal-daynames">
+          <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+        </div>
+        <div class="sched-cal-days" id="calendarDays"></div>
+      </div>
+    </div>
+
+    <!-- Manual schedule list -->
+    <div class="sched-post-list" id="schedPostList"></div>
+  `;
+
+  renderCalendar();
+  renderSchedPostList();
+}
+
+function renderCalendar() {
+  const titleEl = document.getElementById('calendarTitle');
+  const daysEl = document.getElementById('calendarDays');
+  if (!titleEl || !daysEl) return;
+
+  const year = schedulerCalendarDate.getFullYear();
+  const month = schedulerCalendarDate.getMonth();
+  const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  titleEl.textContent = `${monthNames[month]} ${year}`;
+
+  const firstDay = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const today = new Date();
+  today.setHours(0,0,0,0);
+
+  // Build map of scheduled posts per day
+  const dayMap = {};
+  bulkPosts.forEach(p => {
+    if (p.scheduledDate) {
+      const d = new Date(p.scheduledDate);
+      if (d.getFullYear() === year && d.getMonth() === month) {
+        const key = d.getDate();
+        if (!dayMap[key]) dayMap[key] = [];
+        dayMap[key].push(p);
+      }
+    }
+  });
+
+  let html = '';
+  // Empty cells before first day
+  for (let i = 0; i < firstDay; i++) {
+    html += '<div class="sched-cal-day sched-cal-day--empty"></div>';
+  }
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const thisDate = new Date(year, month, d);
+    const isPast = thisDate < today;
+    const isToday = thisDate.getTime() === today.getTime();
+    const posts = dayMap[d] || [];
+    const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+
+    html += `
+      <div class="sched-cal-day ${isPast ? 'sched-cal-day--past' : ''} ${isToday ? 'sched-cal-day--today' : ''} ${posts.length > 0 ? 'sched-cal-day--has-posts' : ''}"
+        onclick="${!isPast ? `calendarDayClick('${dateStr}')` : ''}">
+        <span class="sched-cal-daynum">${d}</span>
+        ${posts.length > 0 ? `<span class="sched-cal-dots">${posts.map(() => '<span class="sched-cal-dot"></span>').join('')}</span>` : ''}
+      </div>`;
+  }
+
+  daysEl.innerHTML = html;
+}
+
+function navigateCalendar(dir) {
+  schedulerCalendarDate.setMonth(schedulerCalendarDate.getMonth() + dir);
+  renderCalendar();
+}
+
+function calendarDayClick(dateStr) {
+  const unscheduled = getUnscheduledPosts();
+  if (unscheduled.length === 0) {
+    showToast('All posts are scheduled', 'info');
+    return;
+  }
+
+  // Assign next unscheduled post to this date
+  const post = unscheduled[0];
+  post.scheduledDate = dateStr;
+  if (!post.scheduledTime) post.scheduledTime = document.getElementById('presetTime')?.value || '10:00';
+
+  // Apply platform defaults if post has none
+  if (post.platforms.length === 0) {
+    applyPlatformDefaults(post);
+  }
+
+  showToast(`"${post.title}" scheduled for ${dateStr}`, 'success');
+  renderScheduler();
+}
+
+function applyPlatformDefaults(post) {
+  const fb = document.getElementById('presetFB');
+  const ig = document.getElementById('presetIG');
+  const li = document.getElementById('presetLI');
+  post.platforms = [];
+  if (fb && fb.checked) post.platforms.push('facebook');
+  if (ig && ig.checked) post.platforms.push('instagram');
+  if (li && li.checked) post.platforms.push('linkedin');
+}
+
+function getPresetPlatforms() {
+  const platforms = [];
+  const fb = document.getElementById('presetFB');
+  const ig = document.getElementById('presetIG');
+  const li = document.getElementById('presetLI');
+  if (fb && fb.checked) platforms.push('facebook');
+  if (ig && ig.checked) platforms.push('instagram');
+  if (li && li.checked) platforms.push('linkedin');
+  return platforms;
+}
+
+function applyPreset(preset) {
+  const startInput = document.getElementById('presetStartDate');
+  const timeInput = document.getElementById('presetTime');
+  if (!startInput || !timeInput) return;
+
+  const startDate = new Date(startInput.value + 'T00:00:00');
+  const time = timeInput.value || '10:00';
+  const platforms = getPresetPlatforms();
+
+  if (platforms.length === 0) {
+    showToast('Select at least one platform', 'error');
+    return;
+  }
+
+  const unscheduled = getUnscheduledPosts();
+  if (unscheduled.length === 0) {
+    showToast('All posts are already scheduled', 'info');
+    return;
+  }
+
+  let current = new Date(startDate);
+  let assigned = 0;
+  let postIdx = 0;
+
+  // For twice-week: Tue and Thu
+  const twiceWeekDays = [2, 4]; // Tue, Thu
+
+  while (postIdx < unscheduled.length) {
+    const dow = current.getDay();
+
+    let shouldAssign = false;
+    switch (preset) {
+      case 'daily':
+        shouldAssign = true;
+        break;
+      case 'every-other':
+        shouldAssign = (assigned === 0) || true;
+        break;
+      case 'weekdays':
+        shouldAssign = dow >= 1 && dow <= 5;
+        break;
+      case 'twice-week':
+        shouldAssign = twiceWeekDays.includes(dow);
+        break;
+    }
+
+    if (shouldAssign) {
+      const dateStr = current.toISOString().split('T')[0];
+      unscheduled[postIdx].scheduledDate = dateStr;
+      unscheduled[postIdx].scheduledTime = time;
+      unscheduled[postIdx].platforms = [...platforms];
+      postIdx++;
+      assigned++;
+    }
+
+    // Advance day
+    if (preset === 'every-other') {
+      current.setDate(current.getDate() + 2);
+    } else {
+      current.setDate(current.getDate() + 1);
+    }
+
+    // Safety: don't go more than 365 days out
+    if (assigned > 365) break;
+  }
+
+  showToast(`${postIdx} posts scheduled (${preset.replace('-', ' ')})`, 'success');
+  renderScheduler();
+}
+
+function renderSchedPostList() {
+  const list = document.getElementById('schedPostList');
+  if (!list) return;
+
+  const sorted = [...bulkPosts].sort((a, b) => {
+    if (!a.scheduledDate && !b.scheduledDate) return 0;
+    if (!a.scheduledDate) return 1;
+    if (!b.scheduledDate) return -1;
+    return a.scheduledDate.localeCompare(b.scheduledDate);
+  });
+
+  list.innerHTML = `
+    <div class="field-label" style="margin-top:24px;margin-bottom:12px">All Posts Schedule</div>
+    ${sorted.map((post, i) => `
+      <div class="sched-post-item" style="animation-delay:${i * 0.03}s">
+        <div class="sched-post-item__info">
+          <span class="sched-post-item__title">${escapeHtml(post.title)}</span>
+          <div class="sched-post-item__platforms">
+            ${post.platforms.map(p => `<span class="platform-badge platform-badge--${p}" style="font-size:0.6rem;padding:1px 5px">${p.slice(0,2).toUpperCase()}</span>`).join('') || '<span style="font-size:0.65rem;color:var(--text-muted)">--</span>'}
+          </div>
+        </div>
+        <div class="sched-post-item__schedule">
+          <input type="date" class="field-input field-input--small sched-inline-input"
+            value="${post.scheduledDate}" onchange="updateBulkSchedule(${bulkPosts.indexOf(post)}, 'date', this.value)">
+          <input type="time" class="field-input field-input--small sched-inline-input"
+            value="${post.scheduledTime}" onchange="updateBulkSchedule(${bulkPosts.indexOf(post)}, 'time', this.value)">
+          ${post.scheduledDate ? `<button class="btn-clear" onclick="clearBulkSchedule(${bulkPosts.indexOf(post)})">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>` : ''}
+        </div>
+      </div>
+    `).join('')}
+  `;
+}
+
+function updateBulkSchedule(index, field, value) {
+  if (field === 'date') bulkPosts[index].scheduledDate = value;
+  if (field === 'time') bulkPosts[index].scheduledTime = value;
+  renderCalendar();
+  renderSchedPostList();
+}
+
+function clearBulkSchedule(index) {
+  bulkPosts[index].scheduledDate = '';
+  bulkPosts[index].scheduledTime = '';
+  renderScheduler();
+}
+
+// Phase 4: Review & Save
+function renderBulkReview() {
+  const list = document.getElementById('bulkReviewList');
+  const sorted = [...bulkPosts].sort((a, b) => {
+    if (!a.scheduledDate && !b.scheduledDate) return 0;
+    if (!a.scheduledDate) return 1;
+    if (!b.scheduledDate) return -1;
+    return a.scheduledDate.localeCompare(b.scheduledDate);
+  });
+
+  list.innerHTML = sorted.map((post, i) => {
+    const hasSchedule = post.scheduledDate;
+    const schedLabel = hasSchedule
+      ? `${post.scheduledDate} ${post.scheduledTime || ''} PT`
+      : 'No schedule (will save as draft)';
+
+    return `
+      <div class="review-card" style="animation-delay: ${i * 0.04}s">
+        <div class="review-card__image">
+          ${post.image
+            ? `<img src="${post.image}" alt="">`
+            : `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="1">
+                 <rect x="3" y="3" width="18" height="18" rx="2"/>
+                 <circle cx="8.5" cy="8.5" r="1.5"/>
+                 <polyline points="21,15 16,10 5,21"/>
+               </svg>`
+          }
+        </div>
+        <div class="review-card__details">
+          <h4>${escapeHtml(post.title)}</h4>
+          <p>${escapeHtml(post.content)}</p>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+            ${post.platforms.map(p => `<span class="platform-badge platform-badge--${p}" style="font-size:0.65rem">${p}</span>`).join('')}
+            <span class="review-card__badge ${hasSchedule ? '' : 'review-card__badge--no-image'}">${schedLabel}</span>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function saveBulkPosts() {
+  if (bulkPosts.length === 0) {
+    showToast('No posts to save', 'error');
+    return;
+  }
+
+  const posts = loadPosts();
+  let scheduledCount = 0;
+  let draftCount = 0;
+
+  bulkPosts.forEach(bp => {
+    let scheduledAt = null;
+    let status = 'draft';
+
+    if (bp.scheduledDate) {
+      // Build ISO date in Pacific Time (approximate: UTC-8 for PST, UTC-7 for PDT)
+      const time = bp.scheduledTime || '10:00';
+      // Use PT offset (we'll use -08:00 for PST as default)
+      scheduledAt = `${bp.scheduledDate}T${time}:00-08:00`;
+      status = 'scheduled';
+      scheduledCount++;
+    } else {
+      draftCount++;
+    }
+
+    posts.push({
+      id: getNextId(),
+      title: bp.title,
+      content: bp.content,
+      platforms: JSON.stringify(bp.platforms),
+      image: bp.image,
+      image_name: bp.imageName,
+      scheduled_at: scheduledAt,
+      status,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    });
+  });
+  savePosts(posts);
+
+  let msg = '';
+  if (scheduledCount > 0) msg += `${scheduledCount} scheduled`;
+  if (draftCount > 0) msg += `${msg ? ', ' : ''}${draftCount} saved as drafts`;
+  showToast(msg, 'success');
+
+  bulkPosts = [];
+  bulkImages = [];
+  goToPhase(1);
+  renderBulkTable();
+  refreshAllLists();
+  document.getElementById('bulkTableWrap').style.display = 'none';
+  document.getElementById('importEmpty').parentElement.style.display = '';
 }
 
 // ===== GOOGLE DRIVE (placeholder) =====
