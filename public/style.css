@@ -2021,9 +2021,8 @@ input[type="date"], input[type="time"] {
 /* Schedule post list */
 .sched-post-item {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 10px 14px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
@@ -2067,6 +2066,56 @@ input[type="date"], input[type="time"] {
   width: auto !important;
   padding: 5px 8px !important;
   font-size: 0.75rem !important;
+}
+
+/* Drag handle on post items */
+.sched-post-item__drag-handle {
+  cursor: grab;
+  padding: 4px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+.sched-post-item__drag-handle:active {
+  cursor: grabbing;
+}
+
+.sched-post-item--dragging {
+  opacity: 0.4;
+  transform: scale(0.97);
+  border-color: var(--accent) !important;
+}
+
+/* Calendar drop-ready state (when dragging a post) */
+.sched-cal-day--drop-ready {
+  outline: 1px dashed rgba(201, 165, 92, 0.3);
+  outline-offset: -2px;
+}
+
+/* Calendar drop-hover state */
+.sched-cal-day--drop-hover {
+  background: var(--accent-dim) !important;
+  transform: scale(1.08);
+  z-index: 2;
+  position: relative;
+  box-shadow: 0 4px 20px var(--accent-glow);
+  border-color: var(--accent) !important;
+  transition: all 0.15s ease;
+}
+
+.sched-cal-day--drop-hover .sched-cal-daynum {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* Make post items indicate draggability */
+.sched-post-item {
+  cursor: default;
+}
+
+.sched-post-item:hover .sched-post-item__drag-handle svg {
+  opacity: 0.8;
 }
 
 /* ===== RESPONSIVE ===== */

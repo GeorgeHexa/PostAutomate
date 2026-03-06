@@ -437,6 +437,7 @@ let bulkImages = [];
 let currentPhase = 1;
 let draggedImageIndex = null;
 let schedulerCalendarDate = new Date(); // tracks which month the calendar shows
+let draggedSchedPostIndex = null; // for dragging posts onto calendar
 
 function downloadTemplate() {
   const csv = 'Title,Content,Media URL,Date,Time (PT),Facebook,Instagram,LinkedIn\n'
@@ -966,14 +967,17 @@ function renderCalendar() {
   today.setHours(0,0,0,0);
 
   // Build map of scheduled posts per day
+  // Parse date string as local (not UTC) by splitting the string
   const dayMap = {};
   bulkPosts.forEach(p => {
     if (p.scheduledDate) {
-      const d = new Date(p.scheduledDate);
-      if (d.getFullYear() === year && d.getMonth() === month) {
-        const key = d.getDate();
-        if (!dayMap[key]) dayMap[key] = [];
-        dayMap[key].push(p);
+      const parts = p.scheduledDate.split('-');
+      const pYear = parseInt(parts[0]);
+      const pMonth = parseInt(parts[1]) - 1;
+      const pDay = parseInt(parts[2]);
+      if (pYear === year && pMonth === month) {
+        if (!dayMap[pDay]) dayMap[pDay] = [];
+        dayMap[pDay].push(p);
       }
     }
   });
@@ -993,9 +997,10 @@ function renderCalendar() {
 
     html += `
       <div class="sched-cal-day ${isPast ? 'sched-cal-day--past' : ''} ${isToday ? 'sched-cal-day--today' : ''} ${posts.length > 0 ? 'sched-cal-day--has-posts' : ''}"
-        onclick="${!isPast ? `calendarDayClick('${dateStr}')` : ''}">
+        onclick="${!isPast ? `calendarDayClick('${dateStr}')` : ''}"
+        ${!isPast ? `ondragover="onCalDragOver(event)" ondragleave="onCalDragLeave(event)" ondrop="onCalDrop(event, '${dateStr}')"` : ''}>
         <span class="sched-cal-daynum">${d}</span>
-        ${posts.length > 0 ? `<span class="sched-cal-dots">${posts.map(() => '<span class="sched-cal-dot"></span>').join('')}</span>` : ''}
+        ${posts.length > 0 ? `<span class="sched-cal-dots">${posts.map(p => `<span class="sched-cal-dot" title="${escapeHtml(p.title)}"></span>`).join('')}</span>` : ''}
       </div>`;
   }
 
@@ -1132,8 +1137,20 @@ function renderSchedPostList() {
 
   list.innerHTML = `
     <div class="field-label" style="margin-top:24px;margin-bottom:12px">All Posts Schedule</div>
-    ${sorted.map((post, i) => `
-      <div class="sched-post-item" style="animation-delay:${i * 0.03}s">
+    ${sorted.map((post, i) => {
+      const bIdx = bulkPosts.indexOf(post);
+      return `
+      <div class="sched-post-item" style="animation-delay:${i * 0.03}s"
+        draggable="true"
+        ondragstart="onSchedPostDragStart(event, ${bIdx})"
+        ondragend="onSchedPostDragEnd(event)">
+        <div class="sched-post-item__drag-handle">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" opacity="0.4">
+            <circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/>
+            <circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>
+            <circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/>
+          </svg>
+        </div>
         <div class="sched-post-item__info">
           <span class="sched-post-item__title">${escapeHtml(post.title)}</span>
           <div class="sched-post-item__platforms">
@@ -1151,9 +1168,57 @@ function renderSchedPostList() {
             </svg>
           </button>` : ''}
         </div>
-      </div>
-    `).join('')}
+      </div>`;
+    }).join('')}
   `;
+}
+
+// Calendar drag-and-drop handlers
+function onSchedPostDragStart(event, postIndex) {
+  draggedSchedPostIndex = postIndex;
+  event.target.classList.add('sched-post-item--dragging');
+  event.dataTransfer.effectAllowed = 'move';
+  // Highlight calendar
+  document.querySelectorAll('.sched-cal-day:not(.sched-cal-day--past):not(.sched-cal-day--empty)').forEach(el => {
+    el.classList.add('sched-cal-day--drop-ready');
+  });
+}
+
+function onSchedPostDragEnd(event) {
+  event.target.classList.remove('sched-post-item--dragging');
+  draggedSchedPostIndex = null;
+  document.querySelectorAll('.sched-cal-day').forEach(el => {
+    el.classList.remove('sched-cal-day--drop-ready', 'sched-cal-day--drop-hover');
+  });
+}
+
+function onCalDragOver(event) {
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  event.currentTarget.classList.add('sched-cal-day--drop-hover');
+}
+
+function onCalDragLeave(event) {
+  event.currentTarget.classList.remove('sched-cal-day--drop-hover');
+}
+
+function onCalDrop(event, dateStr) {
+  event.preventDefault();
+  event.currentTarget.classList.remove('sched-cal-day--drop-hover');
+
+  if (draggedSchedPostIndex === null) return;
+
+  const post = bulkPosts[draggedSchedPostIndex];
+  if (!post) return;
+
+  post.scheduledDate = dateStr;
+  if (!post.scheduledTime) post.scheduledTime = document.getElementById('presetTime')?.value || '10:00';
+  if (post.platforms.length === 0) applyPlatformDefaults(post);
+
+  showToast(`"${post.title}" scheduled for ${dateStr}`, 'success');
+  draggedSchedPostIndex = null;
+  renderCalendar();
+  renderSchedPostList();
 }
 
 function updateBulkSchedule(index, field, value) {
